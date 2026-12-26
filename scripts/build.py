@@ -1,16 +1,16 @@
 """Draws the profile cards in dist/ from live GitHub data. Runs daily in GitHub Actions."""
-import datetime as dt, glob, io, json, math, os, re, subprocess, sys, tempfile, urllib.request
+import datetime as dt, io, json, math, os, sys, urllib.request
 from html import escape
 
-USER, NAME = "parasparte12", "PARAS PARTE"
+USER, NAME, LEETCODE = "parasparte12", "PARAS PARTE", "ShadowMonarch_12"
 TAGLINES = ["Backend Developer · Java & Spring Boot", "Learning DevOps, one container at a time", "Contributing to Apache Fineract"]
 PROJECTS = [
     ("repo-lens", "Chat with any GitHub repo, with file citations", "Spring AI · React · pgvector · Ollama", "#3fb950"),
-    ("dynamic-pricing-genai", "Dynamic pricing engine with explanations", "XGBoost · SHAP · FastAPI · Streamlit", "#d2a8ff"),
+    ("dynamic-pricing-genai", "Dynamic pricing engine with explanations", "Python · Streamlit · Ollama", "#d2a8ff"),
     ("java-posix-shell", "A POSIX-style shell built from scratch", "Core Java · Maven · CodeCrafters", "#ffa657"),
 ]
 STACK = [("Java", 0), ("Spring Boot", 1), ("Docker", 2), ("Spring AI", 1), ("PostgreSQL", 1), ("React", 0), ("JavaScript", 0),
-         ("Git", 2), ("GitHub Actions", 2), ("Maven", 2), ("Python", 0), ("FastAPI", 1), ("Ollama", 3), ("XGBoost", 3), ("pgvector", 3), ("SQL", 0)]
+         ("Git", 2), ("GitHub Actions", 2), ("Maven", 2), ("Python", 0), ("Ollama", 3), ("pgvector", 3), ("SQL", 0)]
 GROUPS = [("languages", "#56d4dd"), ("backend", "#3fb950"), ("devops", "#ffa657"), ("ai", "#d2a8ff")]
 COLORS = {"Java": "#b07219", "JavaScript": "#f1e05a", "Python": "#3572A5", "HTML": "#e34c26", "CSS": "#663399", "TypeScript": "#3178c6", "Shell": "#89e051"}
 G, C, P, O, R, T, M = "#3fb950", "#56d4dd", "#d2a8ff", "#ffa657", "#ff7b72", "#e6edf3", "#8b949e"
@@ -23,13 +23,27 @@ def gql(query):
         sys.exit(json.dumps(out["errors"]))
     return out["data"]
 
-def dsa_counts(path):
-    n = {"Easy": 0, "Medium": 0, "Hard": 0}
-    for f in glob.glob(path + "/*/README.md"):
-        m = re.search(r"Difficulty-(Easy|Medium|Hard)", open(f, encoding="utf-8", errors="ignore").read())
-        if m:
-            n[m[1]] += 1
-    return n
+def leetcode():
+    """Live LeetCode stats. If LeetCode refuses the request, the last saved numbers are kept."""
+    path = "data/leetcode.json"
+    old = json.load(open(path)) if os.path.exists(path) else {}
+    q = ("query($u:String!){matchedUser(username:$u){submitStatsGlobal{acSubmissionNum{difficulty count}} userCalendar{streak totalActiveDays}}"
+         " userContestRanking(username:$u){rating attendedContestsCount topPercentage}}")
+    try:
+        req = urllib.request.Request("https://leetcode.com/graphql", json.dumps({"query": q, "variables": {"u": LEETCODE}}).encode(),
+                                     {"Content-Type": "application/json", "Referer": f"https://leetcode.com/u/{LEETCODE}/", "User-Agent": "Mozilla/5.0"})
+        d = json.load(urllib.request.urlopen(req, timeout=30))["data"]
+        u, c = d["matchedUser"], d["userContestRanking"] or {}
+        n = {x["difficulty"]: x["count"] for x in u["submitStatsGlobal"]["acSubmissionNum"]}
+        new = dict(Easy=n["Easy"], Medium=n["Medium"], Hard=n["Hard"], rating=round(c.get("rating") or 0), contests=c.get("attendedContestsCount") or 0,
+                   top=c.get("topPercentage") or 0, best=max(u["userCalendar"]["streak"], old.get("best", 0)),
+                   active=u["userCalendar"]["totalActiveDays"], updated=dt.date.today().isoformat())
+    except Exception as e:
+        print("::warning::LeetCode not reachable, keeping saved numbers:", repr(e))
+        return old
+    os.makedirs("data", exist_ok=True)
+    json.dump(new, open(path, "w"), indent=1)
+    return new
 
 def fetch():
     q = 'search(query:"author:%s type:pr %s",type:ISSUE,first:%d){issueCount nodes{... on PullRequest{title number createdAt repository{name}}}}'
@@ -42,14 +56,12 @@ def fetch():
         for e in [] if r["isFork"] else r["languages"]["edges"]:
             if e["node"]["name"] != "Jupyter Notebook":  # notebook output would drown out real code
                 langs[e["node"]["name"]] = langs.get(e["node"]["name"], 0) + e["size"]
-    tmp = tempfile.mkdtemp()
-    subprocess.run(["git", "clone", "-q", "--depth", "1", f"https://github.com/{USER}/DSA", tmp + "/DSA"], check=True)
     cal = u["contributionsCollection"]["contributionCalendar"]
     prs = lambda k: [(p["repository"]["name"], p["number"], p["title"], p["createdAt"][:10]) for p in d[k]["nodes"]]
     return dict(created=u["createdAt"][:10], repos=u["repositories"]["totalCount"], stars=sum(r["stargazerCount"] for r in u["repositories"]["nodes"]),
                 langs=langs, total=cal["totalContributions"], weeks=[[(x["date"], x["contributionCount"]) for x in w["contributionDays"]] for w in cal["weeks"]],
                 open=prs("open"), merged=prs("merged"), n_open=d["open"]["issueCount"], n_merged=d["merged"]["issueCount"], all_merged=d["all"]["issueCount"],
-                dsa=dsa_counts(tmp + "/DSA"), avatar=urllib.request.urlopen(u["avatarUrl"], timeout=60).read())
+                lc=leetcode(), avatar=urllib.request.urlopen(u["avatarUrl"], timeout=60).read())
 
 def text(x, y, s, fill=T, size=14, extra=""):
     return f'<text x="{x}" y="{y}" fill="{fill}" font-size="{size}" {extra}>{escape(str(s))}</text>'
@@ -106,13 +118,13 @@ def streaks(d):
 
 def info(d):
     age = (dt.date.today() - dt.date.fromisoformat(d["created"])).days // 30.44
-    rows = [("Role", "Backend Developer · Java"), ("Now", "RepoLens · freelance client work"), ("OSS", f"Upstream PRs · {d['n_open']} open, {d['n_merged']} merged"),
+    rows = [("Role", "Backend Developer · Java"), ("Now", "RepoLens · DevOps course · Fineract"), ("Client", "freelance project, cooking in private"), ("OSS", f"Upstream PRs · {d['n_open']} open, {d['n_merged']} merged"),
             ("Uptime", f"{int(age//12)} yr, {int(age%12)} mos on GitHub"), ("Backend", "Java · Spring Boot · PostgreSQL"), ("DevOps", "Docker · GitHub Actions · Git"),
-            ("AI", "Spring AI · Ollama · pgvector"), ("DSA", f"{sum(d['dsa'].values())} LeetCode solutions in Java"), ("Repos", f"{d['repos']} public · {d['stars']} stars"),
+            ("AI", "Spring AI · Ollama · pgvector"), ("DSA", f"{d['lc']['Easy'] + d['lc']['Medium'] + d['lc']['Hard']} solved on LeetCode · Java"), ("Repos", f"{d['repos']} public · {d['stars']} stars"),
             ("Streak", "%dd current · %dd best" % streaks(d)), ("Hobbies", "Travelling")]
     body = text(28, 68, "$", G) + text(44, 68, "neofetch") + text(28, 98, "paras@github", C, 16, 'font-weight="700"') + text(28, 114, "-" * 14, M)
     for i, (k, v) in enumerate(rows):
-        body += text(28, 138 + i * 24, k, (G, C, P, O, R)[i % 5], 14, 'font-weight="700"') + text(118, 138 + i * 24, v)
+        body += text(28, 136 + i * 23, k, (G, C, P, O, R)[i % 5], 14, 'font-weight="700"') + text(118, 136 + i * 23, v)
     top, x = sorted(d["langs"].items(), key=lambda a: -a[1])[:5], 28.0
     tot = sum(d["langs"].values()) or 1
     body += '<clipPath id="c"><rect x="28" y="412" width="441" height="9" rx="4.5"/></clipPath><g clip-path="url(#c)"><rect x="28" y="412" width="441" height="9" fill="#30363d"/>'
@@ -151,18 +163,20 @@ def projects():
     card("projects", 497, 442, "projects.sh", body)
 
 def dsa(d):
-    n = d["dsa"]
-    tot, circ, off = sum(n.values()), 2 * math.pi * 72, 0
-    body = text(40, 72, "$", O, 16) + text(60, 72, "ls ~/DSA --by difficulty", T, 16) + text(960, 72, f"github.com/{USER}/DSA", M, 13, 'text-anchor="end"')
+    n = d["lc"]
+    tot, circ, off = n["Easy"] + n["Medium"] + n["Hard"], 2 * math.pi * 72, 0
+    body = text(40, 72, "$", O, 16) + text(60, 72, f"leetcode --user {LEETCODE} --stats", T, 16) + text(960, 72, f"leetcode.com/u/{LEETCODE}", M, 13, 'text-anchor="end"')
     for i, (k, c) in enumerate((("Easy", "#00b8a3"), ("Medium", "#ffc01e"), ("Hard", "#ff375f"))):
-        seg, y = circ * n[k] / (tot or 1), 126 + i * 48
+        seg, y = circ * n[k] / (tot or 1), 132 + i * 48
         body += f'<circle cx="150" cy="178" r="72" fill="none" stroke="{c}" stroke-width="13" stroke-dasharray="{max(seg-3,0):.1f} {circ:.1f}" stroke-dashoffset="{-off:.1f}" transform="rotate(-90 150 178)"/>'
         off += seg
-        w = 560 * n[k] / (tot or 1)
-        body += (text(290, y, k, c, 15, 'font-weight="700"') + text(960, y, n[k], T, 16, 'font-weight="700" text-anchor="end"')
-                 + f'<rect x="370" y="{y-10}" width="540" height="9" rx="4.5" fill="#21262d"/><rect x="370" y="{y-10}" width="{w*540/560:.0f}" height="9" rx="4.5" fill="{c}"/>')
+        body += (text(280, y, k, c, 15, 'font-weight="700"') + text(640, y, n[k], T, 16, 'font-weight="700" text-anchor="end"')
+                 + f'<rect x="355" y="{y-10}" width="235" height="9" rx="4.5" fill="#21262d"/><rect x="355" y="{y-10}" width="{235*n[k]/(tot or 1):.0f}" height="9" rx="4.5" fill="{c}"/>')
     body += text(150, 184, tot, T, 34, 'font-weight="700" text-anchor="middle"') + text(150, 206, "solved", M, 13, 'text-anchor="middle"')
-    body += text(290, 262, "LeetCode solutions pushed to GitHub · Java", M, 13)
+    body += '<path d="M690 100V256" stroke="#30363d"/>' + text(725, 116, "contest rating", M, 13) + text(725, 158, f"{n['rating']:,}" if n["contests"] else "-", O, 40, 'font-weight="700"')
+    body += text(725, 182, f"top {n['top']:.1f}% · {n['contests']} contests", T, 13)
+    body += text(725, 222, f"{n['best']}d", O, 20, 'font-weight="700"') + text(775, 222, "best streak", M, 13) + text(725, 248, f"{n['active']} active days", M, 13)
+    body += text(280, 262, f"updated {dt.date.fromisoformat(n['updated']):%d %b %Y}", M, 12)
     card("dsa", 1000, 286, "leetcode.sh", body)
 
 def prs(d):
