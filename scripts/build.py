@@ -106,7 +106,7 @@ def streaks(d):
 
 def info(d):
     age = (dt.date.today() - dt.date.fromisoformat(d["created"])).days // 30.44
-    rows = [("Role", "Backend Developer · Java"), ("Now", "RepoLens · freelance client work"), ("OSS", f"Apache Fineract · {d['n_open']} open, {d['n_merged']} merged"),
+    rows = [("Role", "Backend Developer · Java"), ("Now", "RepoLens · freelance client work"), ("OSS", f"Upstream PRs · {d['n_open']} open, {d['n_merged']} merged"),
             ("Uptime", f"{int(age//12)} yr, {int(age%12)} mos on GitHub"), ("Backend", "Java · Spring Boot · PostgreSQL"), ("DevOps", "Docker · GitHub Actions · Git"),
             ("AI", "Spring AI · Ollama · pgvector"), ("DSA", f"{sum(d['dsa'].values())} LeetCode solutions in Java"), ("Repos", f"{d['repos']} public · {d['stars']} stars"),
             ("Streak", "%dd current · %dd best" % streaks(d)), ("Hobbies", "Travelling")]
