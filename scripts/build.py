@@ -2,7 +2,7 @@
 import datetime as dt, io, json, math, os, sys, urllib.request
 from html import escape
 
-USER, NAME, LEETCODE = "parasparte12", "PARAS PARTE", "ShadowMonarch_12"
+USER, NAME = "parasparte12", "PARAS PARTE"
 TAGLINES = ["Backend Developer · Java & Spring Boot", "Learning DevOps, one container at a time", "Contributing to Apache Fineract"]
 PROJECTS = [
     ("repo-lens", "Chat with any GitHub repo, with file citations", "Spring AI · React · pgvector · Ollama", "#3fb950"),
@@ -23,28 +23,6 @@ def gql(query):
         sys.exit(json.dumps(out["errors"]))
     return out["data"]
 
-def leetcode():
-    """Live LeetCode stats. If LeetCode refuses the request, the last saved numbers are kept."""
-    path = "data/leetcode.json"
-    old = json.load(open(path)) if os.path.exists(path) else {}
-    q = ("query($u:String!){matchedUser(username:$u){submitStatsGlobal{acSubmissionNum{difficulty count}} userCalendar{streak totalActiveDays}}"
-         " userContestRanking(username:$u){rating attendedContestsCount topPercentage}}")
-    try:
-        req = urllib.request.Request("https://leetcode.com/graphql", json.dumps({"query": q, "variables": {"u": LEETCODE}}).encode(),
-                                     {"Content-Type": "application/json", "Referer": f"https://leetcode.com/u/{LEETCODE}/", "User-Agent": "Mozilla/5.0"})
-        d = json.load(urllib.request.urlopen(req, timeout=30))["data"]
-        u, c = d["matchedUser"], d["userContestRanking"] or {}
-        n = {x["difficulty"]: x["count"] for x in u["submitStatsGlobal"]["acSubmissionNum"]}
-        new = dict(Easy=n["Easy"], Medium=n["Medium"], Hard=n["Hard"], rating=round(c.get("rating") or 0), contests=c.get("attendedContestsCount") or 0,
-                   top=c.get("topPercentage") or 0, best=max(u["userCalendar"]["streak"], old.get("best", 0)),
-                   active=u["userCalendar"]["totalActiveDays"], updated=dt.date.today().isoformat())
-    except Exception as e:
-        print("::warning::LeetCode not reachable, keeping saved numbers:", repr(e))
-        return old
-    os.makedirs("data", exist_ok=True)
-    json.dump(new, open(path, "w"), indent=1)
-    return new
-
 def fetch():
     q = 'search(query:"author:%s type:pr %s",type:ISSUE,first:%d){issueCount nodes{... on PullRequest{title number createdAt repository{name}}}}'
     outside = "-user:" + USER
@@ -61,7 +39,7 @@ def fetch():
     return dict(created=u["createdAt"][:10], repos=u["repositories"]["totalCount"], stars=sum(r["stargazerCount"] for r in u["repositories"]["nodes"]),
                 langs=langs, total=cal["totalContributions"], weeks=[[(x["date"], x["contributionCount"]) for x in w["contributionDays"]] for w in cal["weeks"]],
                 open=prs("open"), merged=prs("merged"), n_open=d["open"]["issueCount"], n_merged=d["merged"]["issueCount"], all_merged=d["all"]["issueCount"],
-                lc=leetcode(), avatar=urllib.request.urlopen(u["avatarUrl"], timeout=60).read())
+                avatar=urllib.request.urlopen(u["avatarUrl"], timeout=60).read())
 
 def text(x, y, s, fill=T, size=14, extra=""):
     return f'<text x="{x}" y="{y}" fill="{fill}" font-size="{size}" {extra}>{escape(str(s))}</text>'
@@ -120,7 +98,7 @@ def info(d):
     age = (dt.date.today() - dt.date.fromisoformat(d["created"])).days // 30.44
     rows = [("Role", "Backend Developer · Java"), ("Now", "RepoLens · DevOps course · Fineract"), ("Client", "freelance project, cooking in private"), ("OSS", f"Upstream PRs · {d['n_open']} open, {d['n_merged']} merged"),
             ("Uptime", f"{int(age//12)} yr, {int(age%12)} mos on GitHub"), ("Backend", "Java · Spring Boot · PostgreSQL"), ("DevOps", "Docker · GitHub Actions · Git"),
-            ("AI", "Spring AI · Ollama · pgvector"), ("DSA", f"{d['lc']['Easy'] + d['lc']['Medium'] + d['lc']['Hard']} solved on LeetCode · Java"), ("Repos", f"{d['repos']} public · {d['stars']} stars"),
+            ("AI", "Spring AI · Ollama · pgvector"), ("Repos", f"{d['repos']} public · {d['stars']} stars"),
             ("Streak", "%dd current · %dd best" % streaks(d)), ("Hobbies", "Travelling")]
     body = text(28, 68, "$", G) + text(44, 68, "neofetch") + text(28, 98, "paras@github", C, 16, 'font-weight="700"') + text(28, 114, "-" * 14, M)
     for i, (k, v) in enumerate(rows):
@@ -161,23 +139,6 @@ def projects():
         body += (f'<rect x="24" y="{y}" width="449" height="98" rx="8" fill="#161b22" stroke="#30363d"/><rect x="24" y="{y+14}" width="3" height="70" fill="{c}"/>'
                  + text(44, y + 30, n, c, 16, 'font-weight="700"') + text(44, y + 55, s, T, 13) + text(44, y + 79, t, M, 12))
     card("projects", 497, 442, "projects.sh", body)
-
-def dsa(d):
-    n = d["lc"]
-    tot, circ, off = n["Easy"] + n["Medium"] + n["Hard"], 2 * math.pi * 72, 0
-    body = text(40, 72, "$", O, 16) + text(60, 72, f"leetcode --user {LEETCODE} --stats", T, 16) + text(960, 72, f"leetcode.com/u/{LEETCODE}", M, 13, 'text-anchor="end"')
-    for i, (k, c) in enumerate((("Easy", "#00b8a3"), ("Medium", "#ffc01e"), ("Hard", "#ff375f"))):
-        seg, y = circ * n[k] / (tot or 1), 132 + i * 48
-        body += f'<circle cx="150" cy="178" r="72" fill="none" stroke="{c}" stroke-width="13" stroke-dasharray="{max(seg-3,0):.1f} {circ:.1f}" stroke-dashoffset="{-off:.1f}" transform="rotate(-90 150 178)"/>'
-        off += seg
-        body += (text(280, y, k, c, 15, 'font-weight="700"') + text(640, y, n[k], T, 16, 'font-weight="700" text-anchor="end"')
-                 + f'<rect x="355" y="{y-10}" width="235" height="9" rx="4.5" fill="#21262d"/><rect x="355" y="{y-10}" width="{235*n[k]/(tot or 1):.0f}" height="9" rx="4.5" fill="{c}"/>')
-    body += text(150, 184, tot, T, 34, 'font-weight="700" text-anchor="middle"') + text(150, 206, "solved", M, 13, 'text-anchor="middle"')
-    body += '<path d="M690 100V256" stroke="#30363d"/>' + text(725, 116, "contest rating", M, 13) + text(725, 158, f"{n['rating']:,}" if n["contests"] else "-", O, 40, 'font-weight="700"')
-    body += text(725, 182, f"top {n['top']:.1f}% · {n['contests']} contests", T, 13)
-    body += text(725, 222, f"{n['best']}d", O, 20, 'font-weight="700"') + text(775, 222, "best streak", M, 13) + text(725, 248, f"{n['active']} active days", M, 13)
-    body += text(280, 262, f"updated {dt.date.fromisoformat(n['updated']):%d %b %Y}", M, 12)
-    card("dsa", 1000, 286, "leetcode.sh", body)
 
 def prs(d):
     rows = [(p, G) for p in d["open"]] + [(p, P) for p in d["merged"]]
@@ -225,7 +186,7 @@ def skyline(d):
     card("skyline", 1000, 482, "skyline.sh", body, f'<linearGradient id="s"><stop stop-color="{G}"/><stop offset="1" stop-color="{C}"/></linearGradient>')
 
 def build(d):
-    header(); portrait(d["avatar"]); info(d); stack(); projects(); dsa(d); prs(d); skyline(d)
+    header(); portrait(d["avatar"]); info(d); stack(); projects(); prs(d); skyline(d)
 
 if __name__ == "__main__":
     build(fetch())

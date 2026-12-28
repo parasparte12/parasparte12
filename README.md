@@ -6,8 +6,6 @@
 
 <img src="dist/stack.svg" width="49%" alt="Tech stack"> <img src="dist/projects.svg" width="49%" alt="Featured projects: repo-lens, dynamic-pricing-genai, java-posix-shell">
 
-<a href="https://leetcode.com/u/ShadowMonarch_12/"><img src="dist/dsa.svg" width="100%" alt="LeetCode stats: problems solved, contest rating and streak"></a>
-
 <a href="https://github.com/pulls?q=is%3Apr+author%3Aparasparte12+-user%3Aparasparte12"><img src="dist/prs.svg" width="100%" alt="Open source pull requests"></a>
 
 <img src="dist/skyline.svg" width="100%" alt="Contributions in the last year">
